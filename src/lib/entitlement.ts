@@ -25,3 +25,17 @@ export function subscriptionActive(
   if (["active", "trialing", "past_due"].includes(sub.status)) return end === null || end > now;
   return sub.status === "canceled" && end !== null && end > now;
 }
+const LIFETIME_EMAILS = new Set<string>([
+  "mimosavacadesign@gmail.com",
+  "marcelle.s.lima1@gmail.com",
+  "edilaine_sousa@yahoo.com.br",
+  "artecriativa1208@gmail.com",
+  "thaisajfo@icloud.com",
+  "primeirotracopersonalizados@gmail.com",
+  "lindamaria9202@gmail.com",
+]);
+
+export function hasLifetimeAccess(email: string | null | undefined): boolean {
+  if (!email) return false;
+  return LIFETIME_EMAILS.has(email.trim().toLowerCase());
+}

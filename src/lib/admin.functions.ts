@@ -1,3 +1,4 @@
+import { hasLifetimeAccess, confirmedGrantActive, subscriptionActive, trialRemaining } from "@/lib/entitlement";
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 
@@ -28,6 +29,10 @@ export type AdminUserRow = {
   last_sign_in_at: string | null;
   trial_start: string | null;
   is_diamante: boolean;
+  plan_expired: boolean;
+  plan_category: "lifetime" | "monthly" | "quarterly" | "trial" | "bonus" | "expired" | "free" | "diamond";
+  days_remaining: number | null;
+  is_trial: boolean;
   is_lifetime: boolean;
   grant_duration: GrantDuration | null;
   grant_expires_at: string | null;
@@ -72,6 +77,7 @@ export const getAdminMetrics = createServerFn({ method: "GET" })
     const authUsers: Array<{
       id: string;
       email: string | null;
+      emailConfirmed: boolean;
       created_at: string;
       last_sign_in_at: string | null;
     }> = [];
@@ -84,6 +90,7 @@ export const getAdminMetrics = createServerFn({ method: "GET" })
         authUsers.push({
           id: u.id,
           email: u.email ?? null,
+          emailConfirmed: !!u.email_confirmed_at,
           created_at: u.created_at,
           last_sign_in_at: u.last_sign_in_at ?? null,
         });
@@ -116,7 +123,7 @@ export const getAdminMetrics = createServerFn({ method: "GET" })
 
     const { data: lifetimeRows } = await supabaseAdmin
       .from("lifetime_emails")
-      .select("email, note, created_at, duration, expires_at")
+      .select("email, note, created_at, duration, expires_at, granted_by")
       .order("created_at", { ascending: false });
     const now = Date.now();
     const grantMap = new Map<string, { duration: GrantDuration; expires_at: string | null }>();
@@ -129,16 +136,16 @@ export const getAdminMetrics = createServerFn({ method: "GET" })
       }
     }
 
+    const allGrants = new Map((lifetimeRows ?? []).map(r => [r.email.toLowerCase(), r]));
     const day = 24 * 60 * 60 * 1000;
 
     const rows: AdminUserRow[] = authUsers.map((u) => {
       const p = profMap.get(u.id);
       const s = subMap.get(u.id);
       const grant = u.email ? grantMap.get(u.email.toLowerCase()) : undefined;
-      const active =
-        !!s &&
-        ["active", "trialing", "past_due"].includes(s.status) &&
-        (!s.current_period_end || new Date(s.current_period_end).getTime() > now);
+      const active = subscriptionActive(s, now);
+      const legacyLifetime = u.emailConfirmed && hasLifetimeAccess(u.email);
+      const grantActive = confirmedGrantActive(u.emailConfirmed, grant, now); const rawGrant = allGrants.get(u.email?.toLowerCase() ?? ""); const paidGrant = /^Mercado Pago.*pagamento\s+\S+/i.test(rawGrant?.note ?? ""); const trialDays = trialRemaining(p?.trial_start ?? u.created_at, now); const expired = [rawGrant?.expires_at, s?.current_period_end].some(d => !!d && new Date(d).getTime() <= now); const category: AdminUserRow["plan_category"] = legacyLifetime || (grantActive && grant?.duration === "lifetime") ? "lifetime" : grantActive && paidGrant ? (grant?.duration === "3m" ? "quarterly" : "monthly") : active ? "diamond" : grantActive ? (rawGrant?.granted_by || rawGrant?.note && /bonus|bônus|presente|18 dias/i.test(rawGrant.note) ? "bonus" : "diamond") : trialDays > 0 ? "trial" : expired ? "expired" : "free";
       return {
         id: u.id,
         email: u.email ?? "",
@@ -150,9 +157,11 @@ export const getAdminMetrics = createServerFn({ method: "GET" })
         created_at: u.created_at,
         last_sign_in_at: u.last_sign_in_at,
         trial_start: p?.trial_start ?? null,
-        is_diamante: active || !!grant,
-        is_lifetime: !!grant,
-        grant_duration: grant?.duration ?? null,
+        is_diamante: active || legacyLifetime || grantActive,
+        is_trial: !active && !legacyLifetime && !grantActive && trialRemaining(p?.trial_start ?? u.created_at, now) > 0,
+        plan_expired: !active && !legacyLifetime && !grantActive && trialRemaining(p?.trial_start ?? u.created_at, now) === 0 && [allGrants.get(u.email?.toLowerCase() ?? '')?.expires_at, s?.current_period_end].some(d => !!d && new Date(d).getTime() <= now),
+        plan_category: category, days_remaining: category === "lifetime" || category === "free" || (active && !s?.current_period_end) ? null : Math.max(trialDays, grantActive && grant?.expires_at ? Math.ceil((new Date(grant.expires_at).getTime() - now) / day) : 0, active && s?.current_period_end ? Math.ceil((new Date(s.current_period_end).getTime() - now) / day) : 0), is_lifetime: grantActive,
+        grant_duration: legacyLifetime ? "lifetime" : grantActive ? grant?.duration ?? null : null,
         grant_expires_at: grant?.expires_at ?? null,
         subscription_status: s?.status ?? null,
         current_period_end: s?.current_period_end ?? null,
@@ -171,13 +180,9 @@ export const getAdminMetrics = createServerFn({ method: "GET" })
         (r) => r.last_sign_in_at && now - new Date(r.last_sign_in_at).getTime() < 7 * day,
       ).length,
       diamanteCount: rows.filter((r) => r.is_diamante).length,
-      trialCount: rows.filter((r) => {
-        if (r.is_diamante || !r.trial_start) return false;
-        const elapsed = (now - new Date(r.trial_start).getTime()) / day;
-        return elapsed <= 25;
-      }).length,
+      trialCount: rows.filter((r) => r.is_trial).length,
       users: rows,
-      lifetime: (lifetimeRows ?? []).map((r) => ({
+      lifetime: (lifetimeRows ?? []).filter((r) => grantMap.has(r.email.toLowerCase()) && !/^Mercado Pago.*pagamento\s+\S+/i.test(r.note ?? "") && (!!r.granted_by || /bonus|b\u00f4nus|presente|18 dias/i.test(r.note ?? ""))).map((r) => ({
         email: r.email,
         note: r.note,
         created_at: r.created_at,

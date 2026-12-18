@@ -20,3 +20,5 @@ describe("plano Diamante", () => {
     expect(planoAtivo("lifetime", null, agora.getTime())).toBe(true);
   });
 });
+it("renovar plano vencido inicia novo periodo de 30 dias", () => { const exp = novaExpiracao("1m", "2026-09-20T00:00:00Z", agora); expect(exp).toBe("2026-10-31T00:00:00.000Z"); expect(planoAtivo("1m", exp, agora.getTime())).toBe(true); });
+it("trimestral permanece ativo durante os 90 dias completos", () => { const exp = novaExpiracao("3m", null, agora); const end = new Date(exp!).getTime(); expect(planoAtivo("3m", exp, end - 1)).toBe(true); expect(planoAtivo("3m", exp, end)).toBe(false); });

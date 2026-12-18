@@ -3,28 +3,17 @@ import { supabase } from "@/integrations/supabase/client";
 import type { User as AuthUser } from "@supabase/supabase-js";
 import { setStorageUser } from "@/lib/storage";
 import { planoAtivo } from "@/lib/plano";
-import { subscriptionActive, trialRemaining } from "@/lib/entitlement";
+import { hasLifetimeAccess, subscriptionActive, trialRemaining } from "@/lib/entitlement";
 
 // Contas com acesso vitalício (sem cobrança / sem expiração de trial)
-const LIFETIME_EMAILS = new Set<string>([
-  "mimosavacadesign@gmail.com",
-  "marcelle.s.lima1@gmail.com",
-  "edilaine_sousa@yahoo.com.br",
-  "artecriativa1208@gmail.com",
-  "thaisajfo@icloud.com",
-  "primeirotracopersonalizados@gmail.com",
-  "lindamaria9202@gmail.com",
-]);
+
 
 // Contas com acesso ao painel administrativo (métricas, lista de usuários)
 const ADMIN_EMAILS = new Set<string>([
   "mimosavacadesign@gmail.com",
 ]);
 
-function hasLifetimeAccess(email: string | null | undefined): boolean {
-  if (!email) return false;
-  return LIFETIME_EMAILS.has(email.trim().toLowerCase());
-}
+
 
 export function isAdminEmail(email: string | null | undefined): boolean {
   if (!email) return false;
@@ -194,20 +183,31 @@ export function useEntitlement() {
   const { user, ready } = useUser();
   const [sub, setSub] = useState<SubscriptionRow | null>(null);
   const [subReady, setSubReady] = useState(false);
-  const [dbLifetime, setDbLifetime] = useState(false);
+  const [dbPlan, setDbPlan] = useState<{ duration?: string; expires_at?: string | null } | null>(null);
+  const [, setClock] = useState(0);
+
+  useEffect(() => {
+    const tick = () => setClock(Date.now());
+    const timer = setInterval(tick, 1000);
+    window.addEventListener("focus", tick);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("focus", tick);
+    };
+  }, []);
   const [planoVencido, setPlanoVencido] = useState(false);
 
   useEffect(() => {
     if (!user) {
       setSub(null);
       setSubReady(true);
-      setDbLifetime(false);
+      setDbPlan(null);
       return;
     }
     let active = true;
     setSub(null);
     setSubReady(false);
-    setDbLifetime(false);
+    setDbPlan(null);
     setPlanoVencido(false);
     void (async () => {
       const s = await fetchSubscription(user.id);
@@ -222,7 +222,7 @@ export function useEntitlement() {
       const raw = localStorage.getItem(cacheKey);
       if (raw) {
         const c = JSON.parse(raw) as { duration?: string; expires_at?: string | null };
-        if (user.emailConfirmed && planoAtivo(c.duration, c.expires_at)) setDbLifetime(true);
+        if (user.emailConfirmed && c.duration) setDbPlan(c);
       }
     } catch { /* ignore */ }
     const checarPlano = async (tentativa = 0): Promise<void> => {
@@ -241,12 +241,12 @@ export function useEntitlement() {
       if (!data) {
         try { localStorage.removeItem(cacheKey); } catch { /* ignore */ }
         setPlanoVencido(false);
-        return setDbLifetime(false);
+        return setDbPlan(null);
       }
       const row = data as { duration?: string; expires_at?: string | null };
       try { localStorage.setItem(cacheKey, JSON.stringify({ duration: row.duration, expires_at: row.expires_at ?? null })); } catch { /* ignore */ }
       const ok = planoAtivo(row.duration, row.expires_at);
-      setDbLifetime(ok);
+      setDbPlan(row);
       setPlanoVencido(!ok);
       // Retira o Diamante no exato momento do vencimento, mesmo com o app aberto.
       if (ok && row.expires_at) {
@@ -282,6 +282,7 @@ export function useEntitlement() {
     };
   }, [user?.id, user?.email, user?.emailConfirmed]);
 
+  const dbLifetime = !!dbPlan?.duration && planoAtivo(dbPlan.duration, dbPlan.expires_at);
   const lifetime = !!user?.emailConfirmed && (hasLifetimeAccess(user.email) || dbLifetime);
   const inTrial = lifetime ? true : isTrialActive(user);
   const daysLeft = lifetime ? 9999 : trialDaysLeft(user);
@@ -299,7 +300,7 @@ export function useEntitlement() {
     isLifetime: lifetime,
     isUnlimited,
     trialExpired,
-    planoVencido: planoVencido && !lifetime && !isPaid,
+    planoVencido: (planoVencido || (!!dbPlan && !dbLifetime)) && !lifetime && !isPaid && !inTrial,
     ready: ready && subReady,
   };
 }
