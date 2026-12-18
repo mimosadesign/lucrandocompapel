@@ -22,6 +22,7 @@ export type Database = {
           user_id: string
           valor_hora: number | null
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           preferencias?: Json | null
@@ -47,6 +48,7 @@ export type Database = {
           granted_by: string | null
           note: string | null
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           duration?: string
@@ -77,6 +79,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
@@ -113,6 +116,7 @@ export type Database = {
           status: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           amount: number
           created_at?: string
@@ -146,6 +150,7 @@ export type Database = {
           updated_at: string
           updated_by: string | null
         }
+        ComputedFields: never
         Insert: {
           id?: string
           mercadopago_access_token?: string | null
@@ -177,6 +182,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           cliente?: string | null
           created_at?: string
@@ -216,6 +222,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           dados?: Json | null
@@ -255,6 +262,7 @@ export type Database = {
           updated_at: string
           whatsapp: string | null
         }
+        ComputedFields: never
         Insert: {
           cidade?: string | null
           created_at?: string
@@ -284,21 +292,22 @@ export type Database = {
       public_catalogs: {
         Row: {
           created_at: string
-          data: Json
+          data: NonNullable<Json>
           slug: string
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
-          data: Json
+          data: NonNullable<Json>
           slug: string
           updated_at?: string
           user_id: string
         }
         Update: {
           created_at?: string
-          data?: Json
+          data?: NonNullable<Json>
           slug?: string
           updated_at?: string
           user_id?: string
@@ -321,6 +330,7 @@ export type Database = {
           updated_at: string | null
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           cancel_at_period_end?: boolean | null
           created_at?: string | null
@@ -358,19 +368,20 @@ export type Database = {
           key: string
           updated_at: string
           user_id: string
-          value: Json
+          value: NonNullable<Json>
         }
+        ComputedFields: never
         Insert: {
           key: string
           updated_at?: string
           user_id: string
-          value: Json
+          value: NonNullable<Json>
         }
         Update: {
           key?: string
           updated_at?: string
           user_id?: string
-          value?: Json
+          value?: NonNullable<Json>
         }
         Relationships: []
       }
@@ -381,16 +392,17 @@ export type Database = {
           key: string
           source: string
           user_id: string
-          value: Json
+          value: NonNullable<Json>
           version: number
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
           key: string
           source?: string
           user_id: string
-          value: Json
+          value: NonNullable<Json>
           version: number
         }
         Update: {
@@ -399,7 +411,7 @@ export type Database = {
           key?: string
           source?: string
           user_id?: string
-          value?: Json
+          value?: NonNullable<Json>
           version?: number
         }
         Relationships: []
