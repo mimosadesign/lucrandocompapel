@@ -42,6 +42,8 @@ export const Route = createFileRoute("/admin")({
   notFoundComponent: () => <div className="p-6">Página não encontrada.</div>,
 });
 
+const PLAN_LABELS: Record<AdminUserRow["plan_category"], string> = { lifetime: "\u{1F48E} Vital\u00EDcio", monthly: "\u{1F4C5} Mensal", quarterly: "\u{1F451} Trimestral", trial: "\u23F3 Teste gratuito", bonus: "\u{1F381} B\u00F4nus", expired: "\u{1F534} Plano vencido", free: "\u{1F193} Gratuito", diamond: "\u{1F537} Diamante ativo" };
+
 function AdminPage() {
   const { user, ready } = useUser();
   const navigate = useNavigate();
@@ -58,7 +60,7 @@ function AdminPage() {
     queryKey: ["admin-metrics"],
     queryFn: () => fetchMetrics(),
     enabled: ready && !!user && isAdmin,
-    staleTime: 60_000,
+    staleTime: 0, refetchInterval: 30_000, refetchOnWindowFocus: true,
   });
 
   const grantFn = useServerFn(grantLifetimeAccess);
@@ -99,7 +101,7 @@ function AdminPage() {
   }
 
   const [q, setQ] = useState("");
-  const [filter, setFilter] = useState<"todos" | "diamante" | "trial">("todos");
+  const [filter, setFilter] = useState<"todos" | "diamante" | AdminUserRow["plan_category"]>("todos");
 
   const filtered = useMemo(() => {
     if (!data) return [];
@@ -108,11 +110,7 @@ function AdminPage() {
     const term = q.trim().toLowerCase();
     return data.users.filter((u) => {
       if (filter === "diamante" && !u.is_diamante) return false;
-      if (filter === "trial") {
-        if (u.is_diamante || !u.trial_start) return false;
-        const elapsed = (now - new Date(u.trial_start).getTime()) / day;
-        if (elapsed > 25) return false;
-      }
+      if (filter !== "todos" && filter !== "diamante" && u.plan_category !== filter) return false;
       if (!term) return true;
       return (
         u.email.toLowerCase().includes(term) ||
@@ -250,8 +248,8 @@ function AdminPage() {
                 className="pl-8 w-64"
               />
             </div>
-            <div className="flex rounded-full bg-muted p-1 text-xs">
-              {(["todos", "diamante", "trial"] as const).map((f) => (
+            <div className="flex flex-wrap gap-1 rounded-xl bg-muted p-1 text-xs">
+              {(["todos", "diamante", "lifetime", "monthly", "quarterly", "trial", "bonus", "expired", "free", "diamond"] as const).map((f) => (
                 <button
                   key={f}
                   onClick={() => setFilter(f)}
@@ -259,7 +257,7 @@ function AdminPage() {
                     filter === f ? "bg-background shadow-sm" : "text-muted-foreground"
                   }`}
                 >
-                  {f}
+                  {f === "todos" ? "Todos" : f === "diamante" ? "Diamante (todos)" : PLAN_LABELS[f]}
                 </button>
               ))}
             </div>
@@ -289,12 +287,12 @@ function AdminPage() {
               <table className="w-full min-w-[900px] text-sm">
                 <thead>
                   <tr className="border-b text-left text-xs uppercase text-muted-foreground">
-                    <th className="py-2 pr-3">Nome</th>
+                    <th className="py-2 pr-3">Nome</th><th className="py-2 pr-3">Plano</th><th className="py-2 pr-3">Dias restantes</th>
                     <th className="py-2 pr-3">Email</th>
                     <th className="py-2 pr-3">WhatsApp</th>
                     <th className="py-2 pr-3">Ateliê</th>
                     <th className="py-2 pr-3">Cidade/UF</th>
-                    <th className="py-2 pr-3">Plano</th>
+                    
                     <th className="py-2 pr-3">Cadastro</th>
                     <th className="py-2 pr-3">Último login</th>
                     <th className="py-2 pr-3"></th>
@@ -304,7 +302,7 @@ function AdminPage() {
                   {filtered.map((u) => (
                     <tr key={u.id} className="border-b last:border-0">
                       <td className="py-2 pr-3">{u.nome || "—"}</td>
-                      <td className="py-2 pr-3">{u.email}</td>
+                      <td className="py-2 pr-3"><Badge variant={u.plan_expired ? "destructive" : "outline"}>{PLAN_LABELS[u.plan_category]}</Badge></td><td className={`py-2 pr-3 whitespace-nowrap font-semibold ${u.days_remaining === null ? "text-muted-foreground" : u.days_remaining <= 3 ? "text-red-600" : u.days_remaining <= 7 ? "text-amber-600" : "text-green-600"}`}>{u.plan_category === "lifetime" ? "\u221E" : u.days_remaining === null ? "\u2014" : `${u.days_remaining} dias`}</td><td className="py-2 pr-3">{u.email}</td>
                       <td className="py-2 pr-3">
                         {u.whatsapp ? (
                           <a
@@ -323,26 +321,7 @@ function AdminPage() {
                       <td className="py-2 pr-3">
                         {[u.cidade, u.estado].filter(Boolean).join("/") || "—"}
                       </td>
-                      <td className="py-2 pr-3">
-                        {u.is_lifetime ? (
-                          <Badge className="bg-diamond/30 text-foreground hover:bg-diamond/30">
-                            {u.grant_duration === "lifetime"
-                              ? "🎁 Vitalício"
-                              : u.grant_duration === "3m"
-                                ? "📅 3 meses"
-                                : "📅 1 mês"}
-                          </Badge>
-                        ) : u.is_diamante ? (
-                          <Badge className="bg-diamond/20 text-foreground hover:bg-diamond/20">💎 Diamante</Badge>
-                        ) : (
-                          <Badge variant="outline">Gratuito</Badge>
-                        )}
-                        {u.is_lifetime && u.grant_expires_at && (
-                          <p className="mt-0.5 text-[10px] text-muted-foreground">
-                            até {new Date(u.grant_expires_at).toLocaleDateString("pt-BR")}
-                          </p>
-                        )}
-                      </td>
+                      
                       <td className="py-2 pr-3 text-xs text-muted-foreground">
                         {formatDate(u.created_at)}
                       </td>
@@ -392,7 +371,7 @@ function AdminPage() {
                   ))}
                   {!filtered.length && (
                     <tr>
-                      <td colSpan={9} className="py-6 text-center text-sm text-muted-foreground">
+                      <td colSpan={10} className="py-6 text-center text-sm text-muted-foreground">
                         Nenhum cadastro encontrado.
                       </td>
                     </tr>
@@ -457,6 +436,7 @@ function exportCsv(rows: AdminUserRow[]) {
     "cidade",
     "estado",
     "plano",
+    "dias_restantes",
     "cadastro",
     "ultimo_login",
   ];
@@ -469,7 +449,7 @@ function exportCsv(rows: AdminUserRow[]) {
       r.nome_atelier ?? "",
       r.cidade ?? "",
       r.estado ?? "",
-      r.is_diamante ? "Diamante" : "Gratuito",
+      PLAN_LABELS[r.plan_category], r.plan_category === "lifetime" ? "Vitalicio" : r.days_remaining ?? "",
       r.created_at,
       r.last_sign_in_at ?? "",
     ].map((v) => `"${String(v).replace(/"/g, '""')}"`);

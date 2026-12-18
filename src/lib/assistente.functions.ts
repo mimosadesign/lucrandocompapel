@@ -1,6 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import { confirmedGrantActive, subscriptionActive, trialRemaining } from "@/lib/entitlement";
+import { hasLifetimeAccess, confirmedGrantActive, subscriptionActive, trialRemaining } from "@/lib/entitlement";
 
 export type ResumoNegocio = {
   faturamentoMes: number;
@@ -78,7 +78,7 @@ export const perguntarConsultora = createServerFn({ method: "POST" })
       throw new Error("Não consegui confirmar seu acesso agora. Tente novamente em instantes.");
     }
     const assinaturaOk = subscriptionActive(subsResult.data);
-    const planoOk = confirmedGrantActive(!!auth.user.email_confirmed_at, grantResult.data);
+    const planoOk = !!auth.user.email_confirmed_at && (hasLifetimeAccess(email) || confirmedGrantActive(true, grantResult.data));
     const testeOk = trialRemaining(profileResult.data?.trial_start) > 0;
     if (!assinaturaOk && !planoOk && !testeOk) {
       throw new Error("O assistente financeiro é exclusivo do plano Diamante.");
